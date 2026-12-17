@@ -1,0 +1,13 @@
+@model Product
+@{
+    ViewData["Title"] = "Delete Product";
+}
+<div class="mb-4"><a asp-action="Index" class="text-decoration-none muted small"><i class="bi bi-arrow-left me-1"></i>Back to Products</a><div class="page-title mt-2">Delete Product</div><div class="page-subtitle">Review this record before confirming deletion.</div></div>
+<div class="card"><div class="card-body p-4">
+    <div class="d-flex gap-3 align-items-start mb-4"><div class="stat-icon" style="background:#ffeded;color:#c33c3c"><i class="bi bi-exclamation-triangle"></i></div><div><h5 class="fw-bold mb-1">Are you sure?</h5><p class="muted small mb-0">This action may not be reversible. Related records may prevent deletion.</p></div></div>
+    <div class="bg-light rounded-3 p-3 mb-4"><div class="muted small">Product name</div><div class="fw-bold">@Model.Name</div></div>
+    <form asp-action="Delete" asp-route-id="@Model.Id" method="post">
+        <input type="hidden" asp-for="Id" />
+        <div class="d-flex justify-content-end gap-2"><a asp-action="Index" class="btn btn-light">Cancel</a><button type="submit" class="btn btn-danger"><i class="bi bi-trash me-1"></i>Delete Product</button></div>
+    </form>
+</div></div>

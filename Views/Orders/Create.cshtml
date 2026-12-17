@@ -1,0 +1,330 @@
+
+@model Order
+
+@{
+    ViewData["Title"] = "Create order";
+}
+
+<div class="mb-4">
+    <a asp-action="Index" class="text-decoration-none muted small">
+        <i class="bi bi-arrow-left me-1"></i>Back to orders
+    </a>
+    <div class="page-title mt-2">Create order</div>
+    <div class="page-subtitle">
+        Choose a customer and add products to this order.
+    </div>
+</div>
+
+<form asp-action="Create" method="post" id="orderForm">
+
+    <div asp-validation-summary="ModelOnly"
+         class="text-danger small mb-3"></div>
+
+    <div class="row g-3">
+
+        <div class="col-lg-4">
+            <div class="card">
+                <div class="card-header">
+                    <span class="fw-bold small">Order information</span>
+                </div>
+
+                <div class="card-body">
+
+                    <div class="mb-3">
+                        <label asp-for="CustomerId" class="form-label">
+                            Customer
+                        </label>
+
+                        <select asp-for="CustomerId"
+                                class="form-select"
+                                asp-items="ViewBag.CustomerId">
+                            <option value="">Select customer</option>
+                        </select>
+
+                        <span asp-validation-for="CustomerId"
+                              class="text-danger small"></span>
+                    </div>
+
+                    <div class="mb-3">
+                        <label asp-for="OrderDate" class="form-label">
+                            Order date
+                        </label>
+
+                        <input asp-for="OrderDate"
+                               type="date"
+                               class="form-control" />
+
+                        <span asp-validation-for="OrderDate"
+                              class="text-danger small"></span>
+                    </div>
+
+                    <div>
+                        <label asp-for="Status" class="form-label">
+                            Status
+                        </label>
+
+                        <select asp-for="Status" class="form-select">
+                            <option>Pending</option>
+                            <option>Processing</option>
+                            <option>Completed</option>
+                            <option>Cancelled</option>
+                        </select>
+                    </div>
+
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-8">
+            <div class="card">
+
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <span class="fw-bold small">Order items</span>
+
+                    <button type="button"
+                            class="btn btn-light btn-sm"
+                            id="addItem">
+                        <i class="bi bi-plus-lg me-1"></i>Add product
+                    </button>
+                </div>
+
+                <div class="card-body">
+
+                    <div class="table-responsive">
+                        <table class="table align-middle">
+
+                            <thead>
+                                <tr>
+                                    <th style="min-width:180px">Product</th>
+                                    <th style="width:110px">Quantity</th>
+                                    <th style="width:130px">Unit price</th>
+                                    <th style="width:130px">Subtotal</th>
+                                    <th></th>
+                                </tr>
+                            </thead>
+
+                            <tbody id="itemsBody">
+
+                                <tr class="order-item">
+
+                                    <td>
+                                        <select name="OrderItems[0].ProductId"
+                                                class="form-select product-select"
+                                                required>
+                                            <option value="">Select product</option>
+
+                                            @if (ViewBag.Products != null)
+                                            {
+                                                foreach (var p in (IEnumerable<Product>)ViewBag.Products)
+                                                {
+                                                    <option value="@p.Id"
+                                                            data-price="@p.Price">
+                                                        @p.Name
+                                                    </option>
+                                                }
+                                            }
+                                        </select>
+                                    </td>
+
+                                    <td>
+                                        <input name="OrderItems[0].Quantity"
+                                               type="number"
+                                               min="1"
+                                               value="1"
+                                               class="form-control quantity-input"
+                                               required />
+                                    </td>
+
+                                    <td>
+                                        <input name="OrderItems[0].UnitPrice"
+                                               type="number"
+                                               step="0.01"
+                                               class="form-control price-input"
+                                               readonly />
+                                    </td>
+
+                                    <td class="subtotal fw-bold">
+                                        0.00
+                                    </td>
+
+                                    <td>
+                                        <button type="button"
+                                                class="action-btn remove-item"
+                                                title="Remove">
+                                            <i class="bi bi-x-lg"></i>
+                                        </button>
+                                    </td>
+
+                                </tr>
+
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div class="d-flex justify-content-end mt-3">
+                        <div class="text-end">
+                            <div class="muted small">Estimated total</div>
+                            <div class="fs-4 fw-bold" id="grandTotal">
+                                0.00
+                            </div>
+                        </div>
+                    </div>
+
+                    @* <div class="alert alert-info small mt-3 mb-0">
+                        <i class="bi bi-info-circle me-2"></i>
+                        Unit prices should be verified and assigned on the
+                        server from the current product records. Do not
+                        trust client-submitted prices.
+                    </div> *@
+
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <div class="d-flex justify-content-end gap-2 mt-4">
+        <a asp-action="Index" class="btn btn-light">Cancel</a>
+
+        <button type="submit" class="btn btn-primary">
+            <i class="bi bi-check2 me-1"></i>Save order
+        </button>
+    </div>
+
+</form>
+
+@section Scripts {
+
+    <script>
+        (() => {
+
+            const body = document.getElementById('itemsBody');
+
+            let index = 1;
+
+            const format = n => Number(n || 0).toFixed(2);
+
+            // Calculate individual subtotals and the grand total.
+            function update() {
+
+                let total = 0;
+
+                body.querySelectorAll('tr.order-item').forEach(row => {
+
+                    const select = row.querySelector('.product-select');
+                    const qty = row.querySelector('.quantity-input');
+                    const price = row.querySelector('.price-input');
+
+                    const option = select.options[select.selectedIndex];
+
+                    const unit = Number(option?.dataset.price || 0);
+                    const count = Number(qty.value || 0);
+
+                    price.value = unit ? format(unit) : '';
+
+                    const subtotal = unit * count;
+
+                    row.querySelector('.subtotal').textContent = format(subtotal);
+
+                    total += subtotal;
+                });
+
+                document.getElementById('grandTotal').textContent = format(total);
+            }
+
+            // Keep collection indexes sequential after removing a row.
+            function renumberRows() {
+
+                body.querySelectorAll('tr.order-item').forEach((row, i) => {
+
+                    row.querySelectorAll('select, input').forEach(el => {
+
+                        el.name = el.name.replace(
+                            /OrderItems\[\d+\]/,
+                            `OrderItems[${i}]`
+                        );
+
+                    });
+
+                });
+
+                index = body.querySelectorAll('tr.order-item').length;
+            }
+
+            // Attach event listeners to each row.
+            function attach(row) {
+
+                row.querySelectorAll('select, input').forEach(el => {
+
+                    el.addEventListener('change', update);
+                    el.addEventListener('input', update);
+
+                });
+
+                row.querySelector('.remove-item').addEventListener('click', () => {
+
+                    if (body.querySelectorAll('tr.order-item').length > 1) {
+
+                        row.remove();
+
+                        renumberRows();
+
+                        update();
+                    }
+
+                });
+
+            }
+
+            // Add a new product row.
+            document.getElementById('addItem').addEventListener('click', () => {
+
+                const first = body.querySelector('tr.order-item');
+
+                const clone = first.cloneNode(true);
+
+                clone.querySelectorAll('select, input').forEach(el => {
+
+                    el.name = el.name.replace(
+                        /OrderItems\[\d+\]/,
+                        `OrderItems[${index}]`
+                    );
+
+                    if (el.tagName === 'SELECT') {
+
+                        el.selectedIndex = 0;
+
+                    } else if (el.classList.contains('quantity-input')) {
+
+                        el.value = 1;
+
+                    } else {
+
+                        el.value = '';
+
+                    }
+
+                });
+
+                clone.querySelector('.subtotal').textContent = '0.00';
+
+                body.appendChild(clone);
+
+                index++;
+
+                attach(clone);
+
+                update();
+
+            });
+
+            // Initialize the first row.
+            body.querySelectorAll('tr.order-item').forEach(attach);
+
+            update();
+
+        })();
+    </script>
+
+    <partial name="_ValidationScriptsPartial" />
+}
