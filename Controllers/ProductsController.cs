@@ -11,7 +11,6 @@ namespace InventoryAndOrderManagementSystem.Controllers
     {
         private readonly MyAppContext _context = myAppContext;
         private readonly IMemoryCache _cache = cache;
-
         private async Task PopulateDropdowns()
         {
             ViewBag.Categories = await _cache.GetOrCreateAsync("DropDown-Categories", async entry =>
@@ -86,9 +85,13 @@ namespace InventoryAndOrderManagementSystem.Controllers
 
                 return View(product);
             }
-            Console.WriteLine($"👍🏾{product.CategoryId}👍🏾 = 👍🏾{product.SupplierId}👍🏾");
             _context.Products.Add(product);
             await _context.SaveChangesAsync();
+            /*
+            var cachedProducts = _cache.Get<List<Product>>("Products");
+            cachedProducts?.Add(product);*/
+            _cache.Remove("ProductCount");
+            _cache.Remove("Products");
             return RedirectToAction(nameof(Index));
         }
         [HttpGet("edit/{id:int}")]
@@ -134,7 +137,7 @@ namespace InventoryAndOrderManagementSystem.Controllers
                 return View(product);
             }
 
-            var trackedProduct = await _context.Products.FindAsync(product.Id);
+            var trackedProduct = await _context.Products.Include(p => p.Category).Include(p => p.Supplier).FirstOrDefaultAsync(p => p.Id == product.Id);
 
             if (trackedProduct is null) return NotFound();
 
@@ -145,7 +148,18 @@ namespace InventoryAndOrderManagementSystem.Controllers
             trackedProduct.SupplierId = product.SupplierId;
 
             await _context.SaveChangesAsync();
-
+            _cache.Remove($"Product-{id}");
+            var cached = _cache.Get<List<Product>>("Products");
+            if (cached != null)
+            {
+                var index = cached.FindIndex(p => p.Id == trackedProduct.Id);
+                if (index >= 0)
+                    cached[index] = trackedProduct;
+            }
+            else
+            {
+                _cache.Remove("Products");
+            }
 
             return RedirectToAction(nameof(Index));
         }
@@ -178,7 +192,8 @@ namespace InventoryAndOrderManagementSystem.Controllers
 
             _context.Products.Remove(product);
             await _context.SaveChangesAsync();
-
+            _cache.Remove($"Product-{id}");
+            _cache.Remove("Products");
             return RedirectToAction(nameof(Index));
         }
     }

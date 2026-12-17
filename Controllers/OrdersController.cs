@@ -4,20 +4,28 @@ using InventoryAndOrderManagementSystem.Models;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace InventoryAndOrderManagementSystem.Controllers
 {
     [Route("orders")]
-    public class OrdersController(MyAppContext myAppContext, ILogger<OrdersController> logger) : Controller
+    public class OrdersController(MyAppContext myAppContext, ILogger<OrdersController> logger, IMemoryCache cache) : Controller
     {
         private readonly MyAppContext _context = myAppContext;
         private readonly ILogger<OrdersController> _logger = logger;
+        private readonly IMemoryCache _cache = cache;
         private async Task PopulateOrderForm()
         {
-            ViewBag.CustomerId = new SelectList(await _context.Customers.ToListAsync(), "Id", "Name");
-            ViewBag.Products = await _context.Products
-                .AsNoTracking()
-                .ToListAsync();
+            ViewBag.CustomerId = new SelectList(await _cache.GetOrCreateAsync("DropDown-Customer", async entry =>
+            {
+                entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(30);
+                return await _context.Customers.ToListAsync();
+            }), "Id", "Name");
+            ViewBag.Products = await _cache.GetOrCreateAsync("DropDown-Products", async entry =>
+            {
+                entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(30);
+                return await _context.Products.AsNoTracking().ToListAsync();
+            });
         }
         private async Task<IActionResult> ReturnWithError(Order order, string message, string field = "")
         {
@@ -28,14 +36,22 @@ namespace InventoryAndOrderManagementSystem.Controllers
         [HttpGet("")]
         public async Task<IActionResult> Index()
         {
-            var orders = await _context.Orders.Include(o => o.Customer).Include(o => o.OrderItems).ThenInclude(oi => oi.Product).ToListAsync();
+            var orders = await _cache.GetOrCreateAsync("Orders", async entry =>
+            {
+                entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(30);
+                return await _context.Orders.Include(o => o.Customer).Include(o => o.OrderItems).ThenInclude(oi => oi.Product).ToListAsync();
+            }
+            );
             return View(orders);
         }
         [HttpGet("details/{id:int}")]
         public async Task<IActionResult> Details(int id)
         {
-            var order = await _context.Orders.Include(o => o.Customer).Include(o => o.OrderItems).ThenInclude(oi => oi.Product).FirstOrDefaultAsync(o => o.Id == id);
-            // sub total?, total order amount
+            var order = await _cache.GetOrCreateAsync($"Order-{id}", async entry =>
+            {
+                entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(30);
+                return await _context.Orders.Include(o => o.Customer).Include(o => o.OrderItems).ThenInclude(oi => oi.Product).FirstOrDefaultAsync(o => o.Id == id);
+            });
             if (order is null) return NotFound();
             return View(order);
         }
@@ -51,6 +67,12 @@ namespace InventoryAndOrderManagementSystem.Controllers
             if (!ModelState.IsValid)
             {
                 await PopulateOrderForm();
+                return View(order);
+            }
+
+            if (!Enum.IsDefined(order.Status))
+            {
+                ModelState.AddModelError(nameof(order.Status), "Invalid order status.");
                 return View(order);
             }
 
@@ -100,13 +122,21 @@ namespace InventoryAndOrderManagementSystem.Controllers
             _context.Orders.Add(order);
 
             await _context.SaveChangesAsync();
+            _cache.Remove("Orders");
+            _cache.Remove("Products");
+            //TODO:
+            //! ALSO REMEMBER TO DELETE RELATED ENTRIES CACHE. like Product-{id}
 
             return RedirectToAction(nameof(Index));
         }
         [HttpGet("edit/{id:int}")]
         public async Task<IActionResult> Edit(int id)
         {
-            var order = await _context.Orders.Include(o => o.Customer).FirstOrDefaultAsync(o => o.Id == id);
+            var order = await _cache.GetOrCreateAsync($"Order-{id}", async entry =>
+            {
+                entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(30);
+                return await _context.Orders.Include(o => o.Customer).FirstOrDefaultAsync(o => o.Id == id);
+            });
             if (order is null) return NotFound();
             return View(order);
         }
@@ -119,17 +149,33 @@ namespace InventoryAndOrderManagementSystem.Controllers
                 ModelState.AddModelError(nameof(order.Status), "Invalid order status.");
                 return View(order);
             }
-            var trackedOrder = await _context.Orders.FindAsync(id);
+            var trackedOrder = await _context.Orders.Include(o => o.Customer).Include(o => o.OrderItems).FirstOrDefaultAsync(o => o.Id == id);
             if (trackedOrder is null) return NotFound();
             trackedOrder.Status = order.Status;
 
             await _context.SaveChangesAsync();
+            var cached = _cache.Get<List<Order>>("Orders");
+            if (cached != null)
+            {
+                var index = cached.FindIndex(o => o.Id == trackedOrder.Id);
+                if (index >= 0)
+                    cached[index] = trackedOrder;
+            }
+            else
+            {
+                _cache.Remove("Orders");
+            }
+            _cache.Remove($"Order-{id}");
             return RedirectToAction(nameof(Index));
         }
         [HttpGet("delete/{id:int}")]
         public async Task<IActionResult> Delete(int id)
         {
-            var order = await _context.Orders.Include(o => o.Customer).Include(o => o.OrderItems).FirstOrDefaultAsync(o => o.Id == id);
+            var order = await _cache.GetOrCreateAsync($"Order-{id}", async entry =>
+            {
+                entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(30);
+                return await _context.Orders.Include(o => o.Customer).Include(o => o.OrderItems).FirstOrDefaultAsync(o => o.Id == id);
+            });
             if (order is null) return NotFound();
 
             return View(order);
@@ -158,8 +204,9 @@ namespace InventoryAndOrderManagementSystem.Controllers
             }
             _context.Orders.Remove(order);
             await _context.SaveChangesAsync();
+            _cache.Remove($"Order-{id}");
+            _cache.Remove("Orders");
             return RedirectToAction(nameof(Index));
         }
-
     }
 }

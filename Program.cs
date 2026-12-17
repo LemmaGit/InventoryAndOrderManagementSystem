@@ -1,3 +1,4 @@
+using CacheLens.AspNetCore;
 using InventoryAndOrderManagementSystem.Data;
 using Microsoft.EntityFrameworkCore;
 
@@ -7,9 +8,18 @@ builder.Services.AddControllersWithViews();
 builder.Services.AddDbContext<MyAppContext>(options => options.UseNpgsql(builder.Configuration.GetConnectionString("DB_URL")));
 builder.Services.AddMemoryCache();
 
+if (builder.Environment.IsDevelopment())
+{
+    builder.Services.AddCacheLens();
+}
+
 var app = builder.Build();
 
-if (!app.Environment.IsDevelopment())
+if (app.Environment.IsDevelopment())
+{
+    app.MapCacheLens();
+}
+else
 {
     app.UseExceptionHandler("/Home/Error");
     app.UseHsts();

@@ -2,23 +2,34 @@ using InventoryAndOrderManagementSystem.Data;
 using InventoryAndOrderManagementSystem.Models;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace InventoryAndOrderManagementSystem.Controllers
 {
     [Route("customers")]
-    public class CustomersController(MyAppContext myAppContext) : Controller
+    public class CustomersController(MyAppContext myAppContext, IMemoryCache cache) : Controller
     {
         private readonly MyAppContext _context = myAppContext;
+        private readonly IMemoryCache _cache = cache;
         [HttpGet("")]
         public async Task<IActionResult> Index()
         {
-            var customers = await _context.Customers.ToListAsync();
+
+            if (!_cache.TryGetValue("Customers", out List<Customer>? customers))
+            {
+                customers = await _context.Customers.ToListAsync();
+                _cache.Set("Customers", customers, TimeSpan.FromMinutes(30));
+            }
             return View(customers);
         }
         [HttpGet("details/{id:int}")]
         public async Task<IActionResult> Details(int id)
         {
-            var customer = await _context.Customers.Include(c => c.Orders).FirstOrDefaultAsync(c => c.Id == id);
+            if (!_cache.TryGetValue($"Customer-{id}", out Customer? customer))
+            {
+                customer = await _context.Customers.Include(c => c.Orders).FirstOrDefaultAsync(c => c.Id == id);
+                _cache.Set($"Customer-{id}", customer, TimeSpan.FromMinutes(30));
+            }
             if (customer is null) return NotFound();
             return View(customer);
         }
@@ -51,17 +62,22 @@ namespace InventoryAndOrderManagementSystem.Controllers
             }
             _context.Customers.Add(customer);
             await _context.SaveChangesAsync();
+            _cache.Remove("Customers");
             return RedirectToAction(nameof(Index));
         }
         [HttpGet("edit/{id:int}")]
         public async Task<IActionResult> Edit(int id)
         {
-            var customer = await _context.Customers.FindAsync(id);
+            if (!_cache.TryGetValue($"Customer-{id}", out Customer? customer))
+            {
+                customer = await _context.Customers.FindAsync(id);
+                _cache.Set($"Customer-{id}", customer, TimeSpan.FromMinutes(30));
+            }
             if (customer is null) return NotFound();
             return View(customer);
         }
         [HttpPost("edit/{id:int}")]
-        public async Task<IActionResult> Edit(Customer customer)
+        public async Task<IActionResult> Edit(Customer customer, int id)
         {
             if (!ModelState.IsValid) return View(customer);
 
@@ -92,12 +108,29 @@ namespace InventoryAndOrderManagementSystem.Controllers
             tracedCustomer.Name = customer.Name;
             tracedCustomer.Phone = customer.Phone;
             await _context.SaveChangesAsync();
+
+            var cached = _cache.Get<List<Customer>>("Customers");
+            if (cached != null)
+            {
+                var index = cached.FindIndex(c => c.Id == tracedCustomer.Id);
+                if (index >= 0)
+                    cached[index] = tracedCustomer;
+            }
+            else
+            {
+                _cache.Remove("Customers");
+            }
+            _cache.Remove($"Customer-{id}");
             return RedirectToAction(nameof(Index));
         }
         [HttpGet("delete/{id:int}")]
         public async Task<IActionResult> Delete(int id)
         {
-            var customer = await _context.Customers.FindAsync(id);
+            if (!_cache.TryGetValue($"Customer-{id}", out Customer? customer))
+            {
+                customer = await _context.Customers.FindAsync(id);
+                _cache.Set($"Customer-{id}", customer, TimeSpan.FromMinutes(30));
+            }
             if (customer is null) return NotFound();
             return View(customer);
         }
@@ -115,6 +148,8 @@ namespace InventoryAndOrderManagementSystem.Controllers
             if (customer is null) return NotFound();
             _context.Customers.Remove(customer);
             await _context.SaveChangesAsync();
+            _cache.Remove($"Customer-{id}");
+            _cache.Remove("Customers");
             return RedirectToAction(nameof(Index));
         }
     }

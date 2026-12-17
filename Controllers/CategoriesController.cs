@@ -2,24 +2,39 @@ using InventoryAndOrderManagementSystem.Data;
 using InventoryAndOrderManagementSystem.Models;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace InventoryAndOrderManagementSystem.Controllers
 {
     [Route("categories")]
-    public class CategoriesController(MyAppContext myAppContext) : Controller
+    public class CategoriesController(MyAppContext myAppContext, IMemoryCache cache) : Controller
     {
         private readonly MyAppContext _context = myAppContext;
+        private readonly IMemoryCache _cache = cache;
         [Route("")]
         public async Task<IActionResult> Index()
         {
-            var categories = await _context.Categories.Include(c => c.Products).ToListAsync();
+            if (!_cache.TryGetValue("Categories", out List<Category>? categories))
+            {
+                categories = await _context.Categories.Include(c => c.Products).ToListAsync();
+                _cache.Set("Categories", categories, TimeSpan.FromMinutes(30));
+            }
+
             return View(categories);
+
         }
         [HttpGet("details/{id:int}")]
         public async Task<IActionResult> Details(int id)
         {
-            var category = await _context.Categories.Include(c => c.Products).FirstOrDefaultAsync(s => s.Id == id);
+            if (!_cache.TryGetValue($"Category-{id}", out Category? category))
+            {
+                category = await _context.Categories.Include(c => c.Products).FirstOrDefaultAsync(s => s.Id == id);
+
+                _cache.Set($"Category-{id}", category, TimeSpan.FromMinutes(30));
+                if (category is null) return NotFound();
+            }
             if (category is null) return NotFound();
+
             return View(category);
         }
         [HttpGet("create")]
@@ -33,6 +48,7 @@ namespace InventoryAndOrderManagementSystem.Controllers
             if (!ModelState.IsValid) return View(category);
             _context.Categories.Add(category);
             await _context.SaveChangesAsync();
+            _cache.Remove("Categories");
             return RedirectToAction(nameof(Index));
         }
         [HttpGet("edit/{id:int}")]
@@ -48,12 +64,18 @@ namespace InventoryAndOrderManagementSystem.Controllers
             if (!ModelState.IsValid) return View(category);
             _context.Categories.Update(category);
             await _context.SaveChangesAsync();
+            // Since we are not featching from DB, We can't Include naviagtion properties and use them to replace the old Category in the cache.
+            _cache.Remove("Categories");
             return RedirectToAction(nameof(Index));
         }
         [HttpGet("delete/{id:int}")]
         public async Task<IActionResult> Delete(int id)
         {
-            var category = await _context.Categories.FindAsync(id);
+            if (!_cache.TryGetValue($"Category-{id}", out Category? category))
+            {
+                category = await _context.Categories.FindAsync(id);
+                _cache.Set($"Category-{id}", category);
+            }
             if (category is null) return NotFound();
             return View(category);
         }
@@ -66,7 +88,6 @@ namespace InventoryAndOrderManagementSystem.Controllers
 
             if (category is null)
                 return NotFound();
-            Console.WriteLine(category.Products + "🤣");
 
             if (category.Products.Any())
             {
@@ -77,6 +98,8 @@ namespace InventoryAndOrderManagementSystem.Controllers
             }
             _context.Categories.Remove(category);
             await _context.SaveChangesAsync();
+            _cache.Remove($"Category-{id}");
+            _cache.Remove("Categories");
             return RedirectToAction(nameof(Index));
         }
     }

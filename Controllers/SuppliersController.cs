@@ -2,26 +2,37 @@ using InventoryAndOrderManagementSystem.Data;
 using InventoryAndOrderManagementSystem.Models;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace InventoryAndOrderManagementSystem.Controllers
 {
     [Route("suppliers")]
-    public class SuppliersController(MyAppContext context, ILogger<SuppliersController> logger) : Controller
+    public class SuppliersController(MyAppContext context, ILogger<SuppliersController> logger, IMemoryCache cache) : Controller
     {
         private readonly MyAppContext _context = context;
         private readonly ILogger<SuppliersController> _logger = logger;
+        private readonly IMemoryCache _cache = cache;
 
         [HttpGet("")]
         public async Task<IActionResult> Index()
         {
-            var suppliers = await _context.Suppliers.Include(s => s.Products).ToListAsync();
-            _logger.LogInformation("Fetched {Count} suppliers from the database.", suppliers.Count);
+
+            var suppliers = await _cache.GetOrCreateAsync("Suppliers", async entry =>
+            {
+                entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(30);
+                return await _context.Suppliers.Include(s => s.Products).ToListAsync();
+            });
+
             return View(suppliers);
         }
         [HttpGet("{id:int}")]
         public async Task<IActionResult> Details(int id)
         {
-            var supplier = await _context.Suppliers.Include(s => s.Products).FirstOrDefaultAsync(s => s.Id == id);
+            var supplier = await _cache.GetOrCreateAsync($"Supplier-{id}", async entry =>
+            {
+                entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(30);
+                return await _context.Suppliers.Include(s => s.Products).FirstOrDefaultAsync(s => s.Id == id);
+            });
             if (supplier is null) return NotFound();
             return View(supplier);
         }
@@ -55,6 +66,7 @@ namespace InventoryAndOrderManagementSystem.Controllers
 
             _context.Suppliers.Add(supplier);
             await _context.SaveChangesAsync();
+            _cache.Remove("Suppliers");
 
             return RedirectToAction(nameof(Index));
 
@@ -62,7 +74,11 @@ namespace InventoryAndOrderManagementSystem.Controllers
         [HttpGet("edit/{id:int}")]
         public async Task<IActionResult> Edit(int id)
         {
-            var supplier = await _context.Suppliers.FindAsync(id);
+            var supplier = await _cache.GetOrCreateAsync($"Supplier-{id}", async entry =>
+            {
+                entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(30);
+                return await _context.Suppliers.FindAsync(id);
+            });
             if (supplier is null) return NotFound();
 
             return View(supplier);
@@ -86,19 +102,23 @@ namespace InventoryAndOrderManagementSystem.Controllers
             {
                 ModelState.AddModelError(nameof(supplier.Phone), "This phone number is already registered.");
             }
-            Console.WriteLine(supplier.Id + " 🥹 " + supplier.Email + " ☹️ " + id);
             if (!ModelState.IsValid) return View(supplier);
             // The supplier object here is a new instance created by the model binder from the form data
             _context.Suppliers.Update(supplier);
             await _context.SaveChangesAsync();
-
+            _cache.Remove("Suppliers");
+            _cache.Remove($"Supplier-{id}");
             return RedirectToAction(nameof(Index));
 
         }
         [HttpGet("delete/{id:int}")]
         public async Task<IActionResult> Delete(int id)
         {
-            var supplier = await _context.Suppliers.FindAsync(id);
+            var supplier = await _cache.GetOrCreateAsync($"Supplier-{id}", async entry =>
+            {
+                entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(30);
+                return await _context.Suppliers.FindAsync(id);
+            });
             if (supplier is null) return NotFound();
 
             return View(supplier);
@@ -120,6 +140,8 @@ namespace InventoryAndOrderManagementSystem.Controllers
             }
             _context.Suppliers.Remove(supplier);
             await _context.SaveChangesAsync();
+            _cache.Remove($"Supplier-{id}");
+            _cache.Remove("Suppliers");
 
             return RedirectToAction(nameof(Index));
         }
