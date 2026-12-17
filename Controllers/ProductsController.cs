@@ -2,22 +2,28 @@ using InventoryAndOrderManagementSystem.Data;
 using InventoryAndOrderManagementSystem.Models;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace InventoryAndOrderManagementSystem.Controllers
 {
     [Route("products")]
-    public class ProductsController(MyAppContext myAppContext) : Controller
+    public class ProductsController(MyAppContext myAppContext, IMemoryCache cache) : Controller
     {
         private readonly MyAppContext _context = myAppContext;
+        private readonly IMemoryCache _cache = cache;
+
         private async Task PopulateDropdowns()
         {
-            ViewBag.Categories = await _context.Categories
-                .AsNoTracking()
-                .ToListAsync();
-
-            ViewBag.Suppliers = await _context.Suppliers
-                .AsNoTracking()
-                .ToListAsync();
+            ViewBag.Categories = await _cache.GetOrCreateAsync("DropDown-Categories", async entry =>
+            {
+                entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(30);
+                return await _context.Categories.AsNoTracking().ToListAsync();
+            });
+            ViewBag.Suppliers = await _cache.GetOrCreateAsync("DropDown-Suppliers", async entry =>
+            {
+                entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(30);
+                return await _context.Suppliers.AsNoTracking().ToListAsync();
+            });
         }
         private async Task<bool> SupplierAndCategoryExist(Product product)
         {
@@ -29,16 +35,24 @@ namespace InventoryAndOrderManagementSystem.Controllers
         [HttpGet("")]
         public async Task<IActionResult> Index()
         {
-            var products = await _context.Products
+            var products = await _cache.GetOrCreateAsync("Products", async entry =>
+            {
+                entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(30);
+                return await _context.Products
                             .Include(p => p.Category)
                             .Include(p => p.Supplier)
                             .ToListAsync();
+            });
             return View(products);
         }
         [HttpGet("details/{id:int}")]
         public async Task<IActionResult> Details(int id)
         {
-            var product = await _context.Products.Include(p => p.Category).Include(p => p.Supplier).FirstOrDefaultAsync(s => s.Id == id);
+            var product = await _cache.GetOrCreateAsync($"Product-{id}", async entry =>
+            {
+                entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(30);
+                return await _context.Products.Include(p => p.Category).Include(p => p.Supplier).FirstOrDefaultAsync(s => s.Id == id);
+            });
             if (product is null) return NotFound();
             return View(product);
         }
@@ -80,7 +94,13 @@ namespace InventoryAndOrderManagementSystem.Controllers
         [HttpGet("edit/{id:int}")]
         public async Task<IActionResult> Edit(int id)
         {
-            var product = await _context.Products.Include(p => p.Category).Include(p => p.Supplier).FirstOrDefaultAsync(p => p.Id == id);
+            var product = await _cache.GetOrCreateAsync($"Product-{id}", async entry =>
+            {
+                entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(30);
+                return await _context.Products.Include(p => p.Category).Include(p => p.Supplier).FirstOrDefaultAsync(p => p.Id == id);
+            });
+
+
             if (product is null) return NotFound();
             await PopulateDropdowns();
 
@@ -132,7 +152,12 @@ namespace InventoryAndOrderManagementSystem.Controllers
         [HttpGet("delete/{id:int}")]
         public async Task<IActionResult> Delete(int id)
         {
-            var product = await _context.Products.FindAsync(id);
+            var product = await _cache.GetOrCreateAsync($"Product-{id}", async entry =>
+            {
+                entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(30);
+                return await _context.Products.FindAsync(id);
+            });
+
             if (product is null) return NotFound();
 
             return View(product);
